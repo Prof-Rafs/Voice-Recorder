@@ -11,10 +11,12 @@ button { padding: 12px 16px; margin: 6px; border: none; border-radius: 12px; fon
 #stopBtn { background: #555; color: white; }
 #gabungBtn { background: purple; color: white; }
 #notepadBtn { background: orange; color: white; }
+#modeBtn { background: #00aaff; color: white; }
 #status { margin: 15px; }
 .list { background: #222; border-radius: 12px; padding: 10px; margin-top: 15px; text-align: left; }
 .item { background: #333; padding: 10px; border-radius: 10px; margin: 8px 0; }
-audio { width: 100%; }
+audio, video { width: 100%; }
+#preview { width: 100%; max-width: 400px; border-radius: 12px; display: none; margin: 10px auto; background: black; }
 .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); justify-content: center; align-items: center; }
 .modal-box { background: white; color: black; width: 90%; max-width: 500px; padding: 20px; border-radius: 16px; }
 textarea { width: 100%; height: 200px; padding: 10px; font-size: 16px; }
@@ -23,6 +25,11 @@ textarea { width: 100%; height: 200px; padding: 10px; font-size: 16px; }
 <body>
 <h1>🎙️ Web Record Marski</h1>
 <p id="status">Klik Rekam untuk mulai</p>
+
+<button id="modeBtn">🎙️ Mode: Voice - Klik untuk ganti ke Video</button>
+<br>
+<video id="preview" autoplay muted playsinline></video>
+<br>
 <button id="rekamBtn">🎙️ Rekam</button>
 <button id="stopBtn" disabled>⏹️ Stop</button>
 <button id="notepadBtn">📝 Notepad</button>
@@ -30,6 +37,7 @@ textarea { width: 100%; height: 200px; padding: 10px; font-size: 16px; }
 <button id="gabungBtn" disabled>🔗 Gabungkan Semua Record Menjadi Satu</button>
 <div class="list"><b>📂 Semua Record:</b><div id="listIsi">Belum ada record</div></div>
 <audio id="playerHasil" controls style="display:none; width:100%; margin-top:15px;"></audio>
+
 <div id="modal" class="modal"><div class="modal-box">
 <h2>📝 Notepad</h2>
 <textarea id="notepad" placeholder="Tulis di sini..."></textarea><br><br>
@@ -37,55 +45,99 @@ textarea { width: 100%; height: 200px; padding: 10px; font-size: 16px; }
 <button onclick="saveNotepad()">💾 Save Notepad</button>
 <button onclick="hapusNotepad()">🗑️ Hapus</button>
 </div></div>
+
 <script>
 let mediaRecorder;
 let chunks = [];
 let semuaRecord = [];
+let mode = 'voice'; // voice atau video
+let currentStream = null;
 const rekamBtn = document.getElementById('rekamBtn');
 const stopBtn = document.getElementById('stopBtn');
 const gabungBtn = document.getElementById('gabungBtn');
+const modeBtn = document.getElementById('modeBtn');
 const status = document.getElementById('status');
 const listIsi = document.getElementById('listIsi');
+const preview = document.getElementById('preview');
+
+modeBtn.onclick = () => {
+  if (mediaRecorder && mediaRecorder.state === 'recording') {
+    alert('Stop dulu baru ganti mode!');
+    return;
+  }
+  if (mode === 'voice') {
+    mode = 'video';
+    modeBtn.innerText = '🎥 Mode: Video - Klik untuk ganti ke Voice';
+    rekamBtn.innerText = '🎥 Rekam Video';
+    status.innerText = 'Mode Video! Kamera bakal nyala pas rekam';
+  } else {
+    mode = 'voice';
+    modeBtn.innerText = '🎙️ Mode: Voice - Klik untuk ganti ke Video';
+    rekamBtn.innerText = '🎙️ Rekam';
+    status.innerText = 'Mode Voice!';
+  }
+};
+
 rekamBtn.onclick = async () => {
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const constraints = mode === 'video' ? { audio: true, video: true } : { audio: true };
+    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+    currentStream = stream;
+    if (mode === 'video') {
+      preview.srcObject = stream;
+      preview.style.display = 'block';
+    }
     mediaRecorder = new MediaRecorder(stream);
     chunks = [];
     mediaRecorder.ondataavailable = e => chunks.push(e.data);
     mediaRecorder.onstop = () => {
-      const blob = new Blob(chunks, { type: 'audio/webm' });
-      semuaRecord.push(blob);
+      const mime = mode === 'video' ? 'video/webm' : 'audio/webm';
+      const blob = new Blob(chunks, { type: mime });
+      semuaRecord.push({ blob, mode: mode });
       renderList();
-      status.innerText = 'Record ke-' + semuaRecord.length + ' selesai!';
+      status.innerText = 'Record ke-' + semuaRecord.length + ' selesai! Mode: ' + mode;
       gabungBtn.disabled = false;
+      if (currentStream) currentStream.getTracks().forEach(t => t.stop());
+      preview.srcObject = null;
+      preview.style.display = 'none';
     };
     mediaRecorder.start();
-    status.innerText = '🔴 Merekam...';
+    status.innerText = mode === 'video' ? '🔴 Merekam Video...' : '🔴 Merekam...';
     rekamBtn.disabled = true;
     stopBtn.disabled = false;
-  } catch(e) { alert('Izin mic ditolak!'); }
+  } catch(e) { alert('Izin mic / kamera ditolak!'); }
 };
+
 stopBtn.onclick = () => { mediaRecorder.stop(); rekamBtn.disabled = false; stopBtn.disabled = true; };
+
 function renderList() {
   listIsi.innerHTML = '';
-  semuaRecord.forEach((blob, i) => {
-    const url = URL.createObjectURL(blob);
+  semuaRecord.forEach((item, i) => {
+    const url = URL.createObjectURL(item.blob);
     const div = document.createElement('div');
     div.className = 'item';
-    div.innerHTML = '<b>Record ' + (i+1) + '</b><br><audio controls src="' + url + '"></audio><br><button onclick="downloadSatu(' + i + ')">💾 Save Record ' + (i+1) + '</button> <button onclick="hapusSatu(' + i + ')">🗑️ Hapus</button>';
+    const player = item.mode === 'video' ? '<video controls src="' + url + '"></video>' : '<audio controls src="' + url + '"></audio>';
+    div.innerHTML = '<b>Record ' + (i+1) + ' - ' + item.mode + '</b><br>' + player + '<br><button onclick="downloadSatu(' + i + ')">💾 Save Record ' + (i+1) + '</button> <button onclick="hapusSatu(' + i + ')">🗑️ Hapus</button>';
     listIsi.appendChild(div);
   });
 }
-function downloadSatu(i) { const a = document.createElement('a'); a.href = URL.createObjectURL(semuaRecord[i]); a.download = 'rekaman-marski-' + (i+1) + '.webm'; a.click(); }
+function downloadSatu(i) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(semuaRecord[i].blob);
+  a.download = 'rekaman-marski-' + (i+1) + (semuaRecord[i].mode === 'video' ? '.webm' : '.webm');
+  a.click();
+}
 function hapusSatu(i) { semuaRecord.splice(i, 1); renderList(); if (semuaRecord.length === 0) listIsi.innerHTML = 'Belum ada record'; }
+
 gabungBtn.onclick = async () => {
-  if (semuaRecord.length === 0) return;
+  const voiceOnly = semuaRecord.filter(r => r.mode === 'voice');
+  if (voiceOnly.length === 0) { alert('Gabung cuma bisa buat Voice!'); return; }
   status.innerText = '⏳ Lagi gabungin nyanyi barengan...';
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
     let buffers = [];
-    for (let blob of semuaRecord) {
-      const arrayBuffer = await blob.arrayBuffer();
+    for (let item of voiceOnly) {
+      const arrayBuffer = await item.blob.arrayBuffer();
       const decoded = await ctx.decodeAudioData(arrayBuffer);
       buffers.push(decoded);
     }
@@ -109,9 +161,10 @@ gabungBtn.onclick = async () => {
     a.href = url;
     a.download = 'gabungan-barengan-marski-' + Date.now() + '.wav';
     a.click();
-    status.innerText = '✅ Berhasil! ' + semuaRecord.length + ' record nyanyi BARENGAN! Sudah ke download!';
+    status.innerText = '✅ Berhasil! ' + voiceOnly.length + ' record voice nyanyi BARENGAN!';
   } catch(e) { alert('Gagal gabung: ' + e.message); }
 };
+
 function bufferKeWav(buffer) {
   let numOfChan = buffer.numberOfChannels;
   let length = buffer.length * numOfChan * 2 + 44;
