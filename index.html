@@ -6,12 +6,14 @@
 <title>Web Record Marski</title>
 <style>
 body { font-family: sans-serif; text-align: center; padding: 20px; background: #111; color: white; }
-button { padding: 12px 16px; margin: 6px; border: none; border-radius: 12px; font-size: 15px; cursor: pointer; }
+button { padding: 10px 14px; margin: 4px; border: none; border-radius: 12px; font-size: 14px; cursor: pointer; }
 #rekamBtn { background: red; color: white; }
 #stopBtn { background: #555; color: white; }
 #gabungBtn { background: purple; color: white; }
 #notepadBtn { background: orange; color: white; }
 #modeBtn { background: #00aaff; color: white; }
+.menuBtn { background: #333; color: white; }
+.menuBtn.active { background: #00aaff; color: white; font-weight: bold; }
 #status { margin: 15px; }
 .list { background: #222; border-radius: 12px; padding: 10px; margin-top: 15px; text-align: left; }
 .item { background: #333; padding: 10px; border-radius: 10px; margin: 8px 0; }
@@ -35,7 +37,18 @@ textarea { width: 100%; height: 200px; padding: 10px; font-size: 16px; }
 <button id="notepadBtn">📝 Notepad</button>
 <br>
 <button id="gabungBtn" disabled>🔗 Gabungkan Semua Record Menjadi Satu</button>
-<div class="list"><b>📂 Semua Record:</b><div id="listIsi">Belum ada record</div></div>
+
+<br><br>
+<div>
+<button class="menuBtn active" onclick="gantiMenu('semua', this)">📂 Semua</button>
+<button class="menuBtn" onclick="gantiMenu('latest-video', this)">🎥 Latest Video</button>
+<button class="menuBtn" onclick="gantiMenu('latest-audio', this)">🎙️ Latest Audio</button>
+<button class="menuBtn" onclick="gantiMenu('trash', this)">🗑️ Trash</button>
+<button class="menuBtn" onclick="gantiMenu('spam', this)">🚫 Spam</button>
+<button class="menuBtn" onclick="gantiMenu('junk', this)">🗑️ Junk</button>
+</div>
+
+<div class="list"><b id="judulList">📂 Semua Record:</b><div id="listIsi">Belum ada record</div></div>
 <audio id="playerHasil" controls style="display:none; width:100%; margin-top:15px;"></audio>
 
 <div id="modal" class="modal"><div class="modal-box">
@@ -52,6 +65,7 @@ let chunks = [];
 let semuaRecord = [];
 let mode = 'voice';
 let currentStream = null;
+let menuAktif = 'semua';
 const rekamBtn = document.getElementById('rekamBtn');
 const stopBtn = document.getElementById('stopBtn');
 const gabungBtn = document.getElementById('gabungBtn');
@@ -59,12 +73,17 @@ const modeBtn = document.getElementById('modeBtn');
 const status = document.getElementById('status');
 const listIsi = document.getElementById('listIsi');
 const preview = document.getElementById('preview');
+const judulList = document.getElementById('judulList');
+
+function gantiMenu(menu, btn) {
+  menuAktif = menu;
+  document.querySelectorAll('.menuBtn').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  renderList();
+}
 
 modeBtn.onclick = () => {
-  if (mediaRecorder && mediaRecorder.state === 'recording') {
-    alert('Stop dulu baru ganti mode!');
-    return;
-  }
+  if (mediaRecorder && mediaRecorder.state === 'recording') { alert('Stop dulu baru ganti mode!'); return; }
   if (mode === 'voice') {
     mode = 'video';
     modeBtn.innerText = '🎥 Mode: Video - Klik untuk ganti ke Voice';
@@ -83,17 +102,14 @@ rekamBtn.onclick = async () => {
     const constraints = mode === 'video' ? { audio: true, video: true } : { audio: true };
     const stream = await navigator.mediaDevices.getUserMedia(constraints);
     currentStream = stream;
-    if (mode === 'video') {
-      preview.srcObject = stream;
-      preview.style.display = 'block';
-    }
+    if (mode === 'video') { preview.srcObject = stream; preview.style.display = 'block'; }
     mediaRecorder = new MediaRecorder(stream);
     chunks = [];
     mediaRecorder.ondataavailable = e => chunks.push(e.data);
     mediaRecorder.onstop = () => {
       const mime = mode === 'video' ? 'video/webm' : 'audio/webm';
       const blob = new Blob(chunks, { type: mime });
-      semuaRecord.push({ blob, mode: mode });
+      semuaRecord.push({ blob, mode: mode, folder: 'semua', waktu: Date.now() });
       renderList();
       status.innerText = 'Record ke-' + semuaRecord.length + ' selesai! Mode: ' + mode;
       gabungBtn.disabled = false;
@@ -110,14 +126,50 @@ rekamBtn.onclick = async () => {
 
 stopBtn.onclick = () => { mediaRecorder.stop(); rekamBtn.disabled = false; stopBtn.disabled = true; };
 
+function getListTampil() {
+  if (menuAktif === 'semua') return semuaRecord.map((item, idx) => ({ item, idx })).filter(x => x.item.folder === 'semua');
+  if (menuAktif === 'latest-video') {
+    let videos = semuaRecord.map((item, idx) => ({ item, idx })).filter(x => x.item.mode === 'video' && x.item.folder === 'semua');
+    videos.sort((a,b) => b.item.waktu - a.item.waktu);
+    return videos.slice(0, 1);
+  }
+  if (menuAktif === 'latest-audio') {
+    let audios = semuaRecord.map((item, idx) => ({ item, idx })).filter(x => x.item.mode === 'voice' && x.item.folder === 'semua');
+    audios.sort((a,b) => b.item.waktu - a.item.waktu);
+    return audios.slice(0, 1);
+  }
+  if (menuAktif === 'trash') return semuaRecord.map((item, idx) => ({ item, idx })).filter(x => x.item.folder === 'trash');
+  if (menuAktif === 'spam') return semuaRecord.map((item, idx) => ({ item, idx })).filter(x => x.item.folder === 'spam');
+  if (menuAktif === 'junk') return semuaRecord.map((item, idx) => ({ item, idx })).filter(x => x.item.folder === 'junk');
+  return [];
+}
+
 function renderList() {
+  let judul = '📂 Semua Record:';
+  if (menuAktif === 'latest-video') judul = '🎥 Latest Video:';
+  if (menuAktif === 'latest-audio') judul = '🎙️ Latest Audio:';
+  if (menuAktif === 'trash') judul = '🗑️ Trash - Masih bisa dibalikin!:';
+  if (menuAktif === 'spam') judul = '🚫 Spam:';
+  if (menuAktif === 'junk') judul = '🗑️ Junk:';
+  judulList.innerText = judul;
+
+  let tampil = getListTampil();
+  if (tampil.length === 0) { listIsi.innerHTML = 'Belum ada record di sini'; return; }
   listIsi.innerHTML = '';
-  semuaRecord.forEach((item, i) => {
+  tampil.forEach(({ item, idx }) => {
     const url = URL.createObjectURL(item.blob);
     const div = document.createElement('div');
     div.className = 'item';
     const player = item.mode === 'video' ? '<video controls src="' + url + '"></video>' : '<audio controls src="' + url + '"></audio>';
-    div.innerHTML = '<b>Record ' + (i+1) + ' - ' + item.mode + '</b><br>' + player + '<br><button onclick="downloadSatu(' + i + ')">💾 Save Record ' + (i+1) + '</button> <button onclick="hapusSatu(' + i + ')">🗑️ Hapus</button>';
+    let tombol = '';
+    if (item.folder === 'semua') {
+      tombol = '<button onclick="downloadSatu(' + idx + ')">💾 Save</button> <button onclick="hapusSatu(' + idx + ')">🗑️ Hapus ke Trash</button> <button onclick="pindahFolder(' + idx + ', \'spam\')">🚫 Spam</button> <button onclick="pindahFolder(' + idx + ', \'junk\')">🗑️ Junk</button>';
+    } else if (item.folder === 'trash') {
+      tombol = '<button onclick="restoreSatu(' + idx + ')">♻️ Restore</button> <button onclick="hapusPermanen(' + idx + ')">❌ Hapus Permanen</button>';
+    } else {
+      tombol = '<button onclick="restoreSatu(' + idx + ')">♻️ Restore</button> <button onclick="hapusSatu(' + idx + ')">🗑️ Pindah ke Trash</button>';
+    }
+    div.innerHTML = '<b>Record - ' + item.mode + ' - ' + new Date(item.waktu).toLocaleString() + '</b><br>' + player + '<br>' + tombol;
     listIsi.appendChild(div);
   });
 }
@@ -131,13 +183,29 @@ function hapusSatu(i) {
   const formatFile = semuaRecord[i].mode === 'video' ? 'mp4' : 'mp3';
   const setuju = confirm('apakah kamu setuju mau menghapus ' + formatFile + ' ini?');
   if (!setuju) return;
+  semuaRecord[i].folder = 'trash';
+  renderList();
+  alert('Masuk Trash! Tenang, masih bisa di-Restore di menu Trash!');
+}
+function hapusPermanen(i) {
+  const formatFile = semuaRecord[i].mode === 'video' ? 'mp4' : 'mp3';
+  const setuju = confirm('apakah kamu setuju mau menghapus ' + formatFile + ' ini secara permanen? Ini ga bisa dibalikin loh!');
+  if (!setuju) return;
   semuaRecord.splice(i, 1);
   renderList();
-  if (semuaRecord.length === 0) listIsi.innerHTML = 'Belum ada record';
+}
+function restoreSatu(i) {
+  semuaRecord[i].folder = 'semua';
+  renderList();
+  alert('Berhasil di-Restore ke Semua!');
+}
+function pindahFolder(i, folder) {
+  semuaRecord[i].folder = folder;
+  renderList();
 }
 
 gabungBtn.onclick = async () => {
-  const voiceOnly = semuaRecord.filter(r => r.mode === 'voice');
+  const voiceOnly = semuaRecord.filter(r => r.mode === 'voice' && r.folder === 'semua');
   if (voiceOnly.length === 0) { alert('Gabung cuma bisa buat Voice!'); return; }
   status.innerText = '⏳ Lagi gabungin nyanyi barengan...';
   try {
