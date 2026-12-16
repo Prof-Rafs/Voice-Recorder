@@ -50,7 +50,7 @@ textarea { width: 100%; height: 200px; padding: 10px; font-size: 16px; }
 let mediaRecorder;
 let chunks = [];
 let semuaRecord = [];
-let mode = 'voice'; // voice atau video
+let mode = 'voice';
 let currentStream = null;
 const rekamBtn = document.getElementById('rekamBtn');
 const stopBtn = document.getElementById('stopBtn');
@@ -124,10 +124,17 @@ function renderList() {
 function downloadSatu(i) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(semuaRecord[i].blob);
-  a.download = 'rekaman-marski-' + (i+1) + (semuaRecord[i].mode === 'video' ? '.webm' : '.webm');
+  a.download = 'rekaman-marski-' + (i+1) + '.webm';
   a.click();
 }
-function hapusSatu(i) { semuaRecord.splice(i, 1); renderList(); if (semuaRecord.length === 0) listIsi.innerHTML = 'Belum ada record'; }
+function hapusSatu(i) {
+  const formatFile = semuaRecord[i].mode === 'video' ? 'mp4' : 'mp3';
+  const setuju = confirm('apakah kamu setuju mau menghapus ' + formatFile + ' ini?');
+  if (!setuju) return;
+  semuaRecord.splice(i, 1);
+  renderList();
+  if (semuaRecord.length === 0) listIsi.innerHTML = 'Belum ada record';
+}
 
 gabungBtn.onclick = async () => {
   const voiceOnly = semuaRecord.filter(r => r.mode === 'voice');
@@ -193,7 +200,12 @@ function bufferKeWav(buffer) {
 function bukaModal() { document.getElementById('modal').style.display = 'flex'; document.getElementById('notepad').value = localStorage.getItem('notepad-marski') || ''; }
 function tutupModal() { document.getElementById('modal').style.display = 'none'; localStorage.setItem('notepad-marski', document.getElementById('notepad').value); }
 function saveNotepad() { const teks = document.getElementById('notepad').value; localStorage.setItem('notepad-marski', teks); const blob = new Blob([teks], { type: 'text/plain' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'notepad-marski.txt'; a.click(); }
-function hapusNotepad() { document.getElementById('notepad').value = ''; localStorage.removeItem('notepad-marski'); }
+function hapusNotepad() {
+  const setuju = confirm('apakah kamu setuju mau menghapus txt ini?');
+  if (!setuju) return;
+  document.getElementById('notepad').value = '';
+  localStorage.removeItem('notepad-marski');
+}
 document.getElementById('notepadBtn').onclick = bukaModal;
 document.getElementById('notepad').oninput = (e) => { localStorage.setItem('notepad-marski', e.target.value); };
 </script>
